@@ -603,7 +603,7 @@ class OpenBlockEsp32MicroPythonDevice {
                         text: formatMessage({
                             id: 'esp32MicroPython.mieo.setBluetoothIndicator',
                             default: '[STATE] Bluetooth indicator',
-                            description: 'esp32 MicroPython switch the Bluetooth lamp on the first pixel'
+                            description: 'esp32 MicroPython switch the Bluetooth lamp on the bottom left pixel'
                         }),
                         blockType: BlockType.COMMAND,
                         arguments: {
