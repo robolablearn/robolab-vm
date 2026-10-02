@@ -500,10 +500,10 @@ class OpenBlockEsp32MicroPythonDevice {
                     description: 'The name of the Mieo event category'
                 }),
                 menuIconURI: mieoMenuIconURI,
-                // Sunset orange. The category a project starts in.
-                color1: '#EE5B21',
-                color2: '#D94910',
-                color3: '#BB3F0E',
+                // The orange of the Roby cat sprite. The category a project starts in.
+                color1: '#FD9613',
+                color2: '#E48711',
+                color3: '#C5750F',
 
                 blocks: [
                     {
