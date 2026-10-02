@@ -200,8 +200,8 @@ const MOTORS = [
     {text: 'right', value: 'R'}
 ];
 const SERVOS = [
-    {text: 'Servo 1', value: 'S1'},
-    {text: 'Servo 2', value: 'S2'}
+    {text: 'Servo L', value: 'S1'},
+    {text: 'Servo R', value: 'S2'}
 ];
 
 /**
@@ -345,7 +345,7 @@ class OpenBlockEsp32MicroPythonDevice {
     /**
      * @return {Array} - every pin that can be read or driven as a digital one.
      *
-     * D1 and D2 are also the I2C pair, and S1 and S2 are the servo headers, so
+     * D1 and D2 are also the I2C pair, and S1 and S2 are the servo headers (shown as SL and SR), so
      * all four are shared rather than exclusively a digital pin -- driving one
      * takes it away from whatever else was using it. A1 is missing on purpose:
      * gpio39 has no output driver and is an analog input only. The touch pins
@@ -354,7 +354,8 @@ class OpenBlockEsp32MicroPythonDevice {
      * booting -- not something a block should be able to do by accident.
      */
     get DIGITAL_PIN_MENU () {
-        return ['D1', 'D2', 'D3', 'S1', 'S2', 'A2', 'A3'].map(n => ({text: n, value: n}));
+        return ['D1', 'D2', 'D3', 'S1', 'S2', 'A2', 'A3']
+            .map(n => ({text: OpenBlockEsp32MicroPythonDevice.pinLabel(n), value: n}));
     }
 
     /** @return {Array} - the analog input pins. */
@@ -385,7 +386,7 @@ class OpenBlockEsp32MicroPythonDevice {
      */
     get SONAR_PIN_MENU () {
         return ['D1', 'D2', 'D3', 'S1', 'S2', 'A2', 'A3']
-            .map(n => ({text: n, value: n}));
+            .map(n => ({text: OpenBlockEsp32MicroPythonDevice.pinLabel(n), value: n}));
     }
 
     /** @return {Array} - which ultrasonic is being talked about. */
@@ -1954,6 +1955,15 @@ class OpenBlockEsp32MicroPythonDevice {
  * @type {number}
  */
 OpenBlockEsp32MicroPythonDevice.SENSE_MAX_AGE_MS = 120;
+
+/**
+ * What a pin is called in the menus. The servo headers read SL and SR (left
+ * and right) on screen, while the value a block carries stays S1 and S2 --
+ * the names the board's library and every saved project already use.
+ * @param {string} pin - the pin's value, like 'S1'.
+ * @returns {string} - its label, like 'SL'.
+ */
+OpenBlockEsp32MicroPythonDevice.pinLabel = pin => ({S1: 'SL', S2: 'SR'}[pin] || pin);
 
 /**
  * How often, in ms, the running "do line following" block tells the board it
