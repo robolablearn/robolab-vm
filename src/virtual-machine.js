@@ -736,6 +736,14 @@ class VirtualMachine extends EventEmitter {
 
             if (!wholeProject) {
                 this.editingTarget.fixUpVariableReferences();
+                // A sprite added on its own (library, upload, paint, backpack)
+                // has just become the editing target, so tell the GUI. A
+                // project load does this later, once its device extensions are
+                // in (installDeviceExtensions), but addSprite has no such step.
+                // Without it the workspace and toolbox keep showing the old
+                // target -- the backdrop's blocks after the last sprite was
+                // deleted -- until a tab switch calls refreshWorkspace.
+                this.updateTargetsAndWorkspace();
             }
 
             return targets;
