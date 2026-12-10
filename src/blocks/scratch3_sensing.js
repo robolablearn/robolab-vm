@@ -208,6 +208,9 @@ class Scratch3SensingBlocks {
 
     setDragMode (args, util) {
         util.target.setDraggable(args.DRAG_MODE === 'draggable');
+        // The editor obeys the drag mode too from now until the stop sign
+        // (see RenderedTarget#dragModeSetByProject).
+        util.target.dragModeSetByProject = true;
     }
 
     getTimer (args, util) {

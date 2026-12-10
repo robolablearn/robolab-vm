@@ -96,6 +96,15 @@ class RenderedTarget extends Target {
         this.draggable = false;
 
         /**
+         * Whether a script has set the drag mode since the last stop. The
+         * editor lets any sprite be dragged so that it can be arranged, but
+         * once a script says "set drag mode", the stage obeys it there too,
+         * until the stop sign. Not saved with the project.
+         * @type {boolean}
+         */
+        this.dragModeSetByProject = false;
+
+        /**
          * Whether the rendered target is currently visible.
          * @type {boolean}
          */
@@ -963,6 +972,7 @@ class RenderedTarget extends Target {
         newClone.y = this.y;
         newClone.direction = this.direction;
         newClone.draggable = this.draggable;
+        newClone.dragModeSetByProject = this.dragModeSetByProject;
         newClone.visible = this.visible;
         newClone.size = this.size;
         newClone.currentCostume = this.currentCostume;
@@ -1013,6 +1023,8 @@ class RenderedTarget extends Target {
      */
     onStopAll () {
         this.clearEffects();
+        // Back to arranging: the editor may drag the sprite again.
+        this.dragModeSetByProject = false;
     }
 
     /**
