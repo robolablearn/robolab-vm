@@ -128,6 +128,24 @@ const HAND_BONES = [
     [5, 9], [9, 13], [13, 17]
 ];
 
+/**
+ * The hand poses a block can ask about, with the symbol the menu shows for
+ * each. The names are what blocks run with and projects save.
+ * @readonly
+ */
+const HAND_POSES = {
+    'thumbs up': '👍',
+    'thumbs down': '👎',
+    'open hand': '✋',
+    'fist': '✊',
+    'pointing': '☝️',
+    'peace': '✌️',
+    'ok': '👌',
+    'rock on': '🤘',
+    'love you': '🤟',
+    'call me': '🤙'
+};
+
 /** The hand model's point index for the wrist, and the knuckles that with it make the palm. */
 const WRIST = 0;
 const PALM = [0, 5, 9, 13, 17];
@@ -475,6 +493,55 @@ class BodyTracker {
         return distance(hand.points[joints.tip], from) > distance(hand.points[joints.middle], from);
     }
 
+    /**
+     * Which of the hand poses (HAND_POSES) a hand is showing, from which
+     * fingers are held out. Thumbs up, thumbs down, fist, pointing and peace
+     * follow the same rules as Junior's hand blocks (junior/vision.js).
+     * @param {object} hand - a hand from findHands.
+     * @returns {string} - one of HAND_POSES, or '' for none of them.
+     */
+    static handPose (hand) {
+        if (!hand) return '';
+        const up = name => BodyTracker.isFingerRaised(hand, name);
+        const thumb = up('thumb');
+        const index = up('index finger');
+        const middle = up('middle finger');
+        const ring = up('ring finger');
+        const little = up('little finger');
+        const points = hand.points;
+        // The hand's size, wrist to middle knuckle, so that the rules work
+        // near the camera or far from it.
+        const size = distance(points[WRIST], points[FINGERS['middle finger'].base]);
+
+        // OK: thumb and index tips touching in a ring, the other three out.
+        // The index is curled round to meet the thumb, so it is not asked about.
+        if (middle && ring && little &&
+            distance(points[FINGERS.thumb.tip], points[FINGERS['index finger'].tip]) < 0.35 * size) {
+            return 'ok';
+        }
+        if (index && middle && ring && little) return thumb ? 'open hand' : '';
+        if (!index && !middle && !ring && !little) {
+            if (thumb) {
+                // Thumb out and the fingers curled: up or down by where the
+                // tip is against the thumb's own knuckle (y grows down the
+                // picture), and only for a thumb that stands more up than
+                // sideways.
+                const tip = points[FINGERS.thumb.tip];
+                const knuckle = points[FINGERS.thumb.base];
+                const rise = knuckle.y - tip.y;
+                if (Math.abs(rise) > Math.max(0.25 * size, Math.abs(tip.x - knuckle.x))) {
+                    return rise > 0 ? 'thumbs up' : 'thumbs down';
+                }
+            }
+            return 'fist';
+        }
+        if (index && middle && !ring && !little) return 'peace';
+        if (index && !middle && !ring && !little) return 'pointing';
+        if (index && !middle && !ring && little) return thumb ? 'love you' : 'rock on';
+        if (!index && !middle && !ring && little && thumb) return 'call me';
+        return '';
+    }
+
     dispose () {
         Object.keys(this._idleTimers).forEach(kind => this._cancelRelease(kind));
         if (this._poser) this._poser.close();
@@ -490,6 +557,7 @@ BodyTracker.PARTS = PARTS;
 BodyTracker.BONES = BONES;
 BodyTracker.FINGERS = FINGERS;
 BodyTracker.HAND_BONES = HAND_BONES;
+BodyTracker.HAND_POSES = HAND_POSES;
 BodyTracker.MAX_PEOPLE = MAX_PEOPLE;
 BodyTracker.MAX_HANDS = MAX_HANDS;
 BodyTracker.RESOURCE_BASE = RESOURCE_BASE;

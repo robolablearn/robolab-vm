@@ -143,6 +143,13 @@ class Scratch3BodySenseBlocks {
         ];
     }
 
+    /** @returns {Array} - the hand poses, each shown with its symbol. */
+    get HAND_POSE_INFO () {
+        return Object.keys(BodyTracker.HAND_POSES).map(name => ({
+            name: `${BodyTracker.HAND_POSES[name]} ${name === 'ok' ? 'OK' : name}`, value: name
+        }));
+    }
+
     _buildMenu (info) {
         return info.map(entry => ({text: entry.name, value: entry.value}));
     }
@@ -353,6 +360,19 @@ class Scratch3BodySenseBlocks {
                         FINGER: {type: ArgumentType.STRING, menu: 'FINGER', defaultValue: 'index finger'},
                         INDEX: {type: ArgumentType.STRING, menu: 'HAND_INDEX', defaultValue: '1'}
                     }
+                },
+                {
+                    opcode: 'isHandPose',
+                    blockType: BlockType.BOOLEAN,
+                    text: formatMessage({
+                        id: 'bodySense.isHandPose',
+                        default: 'is hand [INDEX] showing [POSE] ?',
+                        description: 'whether a hand is making one of the hand poses, such as thumbs up'
+                    }),
+                    arguments: {
+                        INDEX: {type: ArgumentType.STRING, menu: 'HAND_INDEX', defaultValue: '1'},
+                        POSE: {type: ArgumentType.STRING, menu: 'HAND_POSE', defaultValue: 'thumbs up'}
+                    }
                 }
             ],
             menus: {
@@ -365,7 +385,8 @@ class Scratch3BodySenseBlocks {
                 HAND_INDEX: {acceptReporters: true, items: this._buildMenu(this.HAND_INDEX_INFO)},
                 FINGER: {acceptReporters: true, items: this._buildMenu(this.FINGER_INFO)},
                 JOINT: {acceptReporters: true, items: this._buildMenu(this.JOINT_INFO)},
-                SIDE: {acceptReporters: true, items: this._buildMenu(this.SIDE_INFO)}
+                SIDE: {acceptReporters: true, items: this._buildMenu(this.SIDE_INFO)},
+                HAND_POSE: {acceptReporters: true, items: this._buildMenu(this.HAND_POSE_INFO)}
             }
         }];
     }
@@ -576,6 +597,32 @@ class Scratch3BodySenseBlocks {
     isFingerRaised (args) {
         return BodyTracker.isFingerRaised(
             this._hand(args.INDEX), Cast.toString(args.FINGER).trim().toLowerCase());
+    }
+
+    /**
+     * The pose a block names: by its symbol, or by its name with case,
+     * spare spaces and anything but letters ignored, so that "Thumbs Up" or
+     * "👍" from a reporter still counts.
+     * @param {*} pose - the block's pose.
+     * @returns {string} - a key of HAND_POSES, or '' for none.
+     * @private
+     */
+    static _poseName (pose) {
+        const text = Cast.toString(pose);
+        const poses = BodyTracker.HAND_POSES;
+        const name = text.toLowerCase().replace(/[^a-z]+/g, ' ')
+            .trim();
+        if (Object.prototype.hasOwnProperty.call(poses, name)) return name;
+        // The symbol alone, with or without the variation selector some
+        // keyboards add after it.
+        const bare = symbol => symbol.replace(/️/g, '');
+        return Object.keys(poses).find(key => bare(text).trim() === bare(poses[key])) || '';
+    }
+
+    isHandPose (args) {
+        const pose = Scratch3BodySenseBlocks._poseName(args.POSE);
+        if (!pose) return false;
+        return BodyTracker.handPose(this._hand(args.INDEX)) === pose;
     }
 
     // ----------------------------------------------------------- the markers
