@@ -578,6 +578,12 @@ const serialize = function (runtime, targetId) {
 
     obj.programMode = runtime.isRealtimeMode() ? 'realtime' : 'upload';
 
+    // What extensions keep with the project (Runtime#extensionStorage), if any.
+    const storage = runtime.extensionStorage;
+    if (storage && Object.keys(storage).length) {
+        obj.extensionStorage = JSON.parse(JSON.stringify(storage));
+    }
+
     // Assemble extension list
     obj.extensions = runtime.getLoadedScratchExtension();
 
@@ -1264,6 +1270,14 @@ const deserialize = function (json, runtime, zip, isSingleSprite) {
         extensionIDs: new Set(),
         extensionURLs: new Map()
     };
+
+    // A whole project brings the data its extensions kept with it, or none;
+    // a sprite on its own leaves the project's as they are.
+    if (!isSingleSprite) {
+        const storage = json.extensionStorage;
+        runtime.extensionStorage = storage && typeof storage === 'object' && !Array.isArray(storage) ?
+            storage : {};
+    }
 
     // Store the origin field (e.g. project originated at CSFirst) so that we can save it again.
     if (json.meta && json.meta.origin) {

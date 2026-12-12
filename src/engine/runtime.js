@@ -539,6 +539,15 @@ class Runtime extends EventEmitter {
          * @type {?string}
          */
         this.origin = null;
+
+        /**
+         * Data an extension keeps with the project, by extension ID, such as
+         * the faces Face Sense has enrolled. Saved in the project file and
+         * read back from it (see serialization/sb3.js); emptied for a new
+         * project. Plain JSON only.
+         * @type {object}
+         */
+        this.extensionStorage = {};
     }
 
     /**
@@ -1547,7 +1556,8 @@ class Runtime extends EventEmitter {
      */
     _convertButtonForScratchBlocks (buttonInfo) {
         // for now we only support these pre-defined callbacks handled in scratch-blocks
-        const supportedCallbackKeys = ['MAKE_A_LIST', 'MAKE_A_PROCEDURE', 'MAKE_A_VARIABLE'];
+        // FACE_SENSE_ENROLL: Face Sense's "Enroll a face", handled by the GUI.
+        const supportedCallbackKeys = ['MAKE_A_LIST', 'MAKE_A_PROCEDURE', 'MAKE_A_VARIABLE', 'FACE_SENSE_ENROLL'];
         if (supportedCallbackKeys.indexOf(buttonInfo.func) < 0) {
             log.error(`Custom button callbacks not supported yet: ${buttonInfo.func}`);
         }
@@ -2335,6 +2345,8 @@ class Runtime extends EventEmitter {
 
         this.targets.map(this.disposeTarget, this);
         this._monitorState = OrderedMap({});
+        // A new project starts with no extension data of its own.
+        this.extensionStorage = {};
         this.emit(Runtime.RUNTIME_DISPOSED);
         this.ioDevices.clock.resetProjectTimer();
         // @todo clear out extensions? turboMode? etc.

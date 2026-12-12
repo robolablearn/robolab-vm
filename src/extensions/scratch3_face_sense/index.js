@@ -45,6 +45,36 @@ const MATCH_THRESHOLD = 0.86;
 /** How much of the face box to keep around the face when cropping. */
 const CROP_MARGIN = 0.2;
 
+/** How many classes (people) the recognition blocks can tell apart. */
+const CLASS_SLOTS = 10;
+
+/**
+ * How many looks at a face the "Enroll a face" window takes before the face
+ * can be named. Each is a separate moment, so a head turned a little or a
+ * change of expression is in there too, which is what one photo from the
+ * "add class" block lacks.
+ */
+const ENROL_SAMPLES = 8;
+
+/** The longest name an enrolled face may have. */
+const NAME_LENGTH = 24;
+
+/**
+ * A name fit to show in the palette: the toolbox is XML built from strings,
+ * so the characters that would break it go, as do control characters.
+ * @param {*} name - the name as typed.
+ * @returns {string} - the name to keep, '' if nothing is left.
+ */
+const cleanName = name => String(name === null || typeof name === 'undefined' ? '' : name)
+    .replace(/[<>&"']/g, '')
+    .split('')
+    .filter(c => c.charCodeAt(0) > 31 && c.charCodeAt(0) !== 127)
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, NAME_LENGTH)
+    .trim();
+
 const blockIconURI = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">' +
     '<g fill="none" stroke="#FFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' +
@@ -118,8 +148,22 @@ class Scratch3FaceSenseBlocks {
         /** What the last "look for faces" block found. */
         this._faces = [];
 
-        /** Learned people, by slot number: {name, samples: Array<Array<number>>}. */
+        /**
+         * People the "add class" block taught while the project ran, by slot
+         * number: {name, samples: Array<Array<number>>}. Gone with "reset
+         * classes", and never saved.
+         */
         this._learned = new Map();
+
+        /**
+         * People enrolled with the palette's "Enroll a face" button, by slot
+         * number: {name, samples}. Kept with the project, like its variables
+         * (Runtime#extensionStorage), so "reset classes" leaves them alone;
+         * the enrolment window removes them. A class the block teaches in the
+         * same slot under another name stands in front of it while the
+         * project runs.
+         */
+        this._enrolled = new Map();
 
         /**
          * Which learned slot each face in _faces was matched to, by face index.
@@ -138,6 +182,28 @@ class Scratch3FaceSenseBlocks {
 
         this._onStopAll = () => this._clearOutlines();
         this.runtime.on('PROJECT_STOP_ALL', this._onStopAll);
+
+        // The enrolled faces of the project open now, and of every project
+        // loaded after it.
+        this._loadEnrolled();
+        this._onProjectLoaded = () => this._loadEnrolled();
+        this.runtime.on('PROJECT_LOADED', this._onProjectLoaded);
+
+        /**
+         * What the editor's "Enroll a face" window works through. The palette
+         * button emits FACE_SENSE_ENROLL on the runtime; the window answers.
+         */
+        this._enrolment = {
+            samplesNeeded: ENROL_SAMPLES,
+            maxFaces: CLASS_SLOTS,
+            nameLength: NAME_LENGTH,
+            look: canvas => this._enrolLook(canvas),
+            slotFor: name => this._enrolSlot(name),
+            enroll: (name, samples) => this._enroll(name, samples),
+            remove: slot => this._unenroll(slot),
+            list: () => this._enrolledList()
+        };
+        this.runtime.faceEnrolment = this._enrolment;
     }
 
     /**
@@ -233,7 +299,31 @@ class Scratch3FaceSenseBlocks {
 
     /** @returns {Array} - the class numbers a face can be taught as. */
     get CLASS_SLOT_INFO () {
-        return Array.from({length: 10}, (_, i) => ({name: String(i + 1), value: String(i + 1)}));
+        return Array.from({length: CLASS_SLOTS}, (_, i) => ({name: String(i + 1), value: String(i + 1)}));
+    }
+
+    /**
+     * The class menu, worked out when it opens: each slot's number, with the
+     * name of whoever is in it.
+     * @returns {Array} - menu items.
+     */
+    _classSlotMenu () {
+        return Array.from({length: CLASS_SLOTS}, (_, i) => {
+            const slot = i + 1;
+            const person = this._classOf(slot);
+            return {text: person ? `${slot} (${person.name})` : String(slot), value: String(slot)};
+        });
+    }
+
+    /**
+     * One line in the palette for each enrolled face, under the button.
+     * @returns {Array} - label blocks.
+     */
+    _enrolledLabels () {
+        return this._enrolledList().map(face => ({
+            blockType: BlockType.LABEL,
+            text: `${face.slot}: ${face.name}`
+        }));
     }
 
     /**
@@ -415,6 +505,16 @@ class Scratch3FaceSenseBlocks {
                     })
                 },
                 {
+                    blockType: BlockType.BUTTON,
+                    func: 'FACE_SENSE_ENROLL',
+                    text: formatMessage({
+                        id: 'faceSense.enrollButton',
+                        default: 'Enroll a face',
+                        description: 'palette button that opens the window for adding a face'
+                    })
+                },
+                ...this._enrolledLabels(),
+                {
                     opcode: 'learnFace',
                     blockType: BlockType.COMMAND,
                     text: formatMessage({
@@ -490,7 +590,7 @@ class Scratch3FaceSenseBlocks {
                 FEATURE: {acceptReporters: true, items: this._buildMenu(this.FEATURE_INFO)},
                 MOOD: {acceptReporters: true, items: this._buildMenu(this.MOOD_INFO)},
                 FACE_INDEX: {acceptReporters: true, items: this._buildMenu(this.FACE_INDEX_INFO)},
-                CLASS_SLOT: {acceptReporters: true, items: this._buildMenu(this.CLASS_SLOT_INFO)},
+                CLASS_SLOT: {acceptReporters: true, items: '_classSlotMenu'},
                 THRESHOLD: {acceptReporters: true, items: this._buildMenu(this.THRESHOLD_INFO)}
             }
         }];
@@ -719,9 +819,10 @@ class Scratch3FaceSenseBlocks {
      * Cut one face out of a frame, ready for the embedder.
      * @param {HTMLCanvasElement} frame - the whole picture.
      * @param {object} face - whose box to cut to.
+     * @param {string} [canvasKey] - which working canvas to cut into.
      * @returns {HTMLCanvasElement} - a square picture of just that face.
      */
-    _crop (frame, face) {
+    _crop (frame, face, canvasKey = '_cropCanvas') {
         const marginX = face.width * CROP_MARGIN;
         const marginY = face.height * CROP_MARGIN;
 
@@ -730,7 +831,7 @@ class Scratch3FaceSenseBlocks {
         const right = Math.min(1, (face.box.right + marginX)) * frame.width;
         const bottom = Math.min(1, (face.box.bottom + marginY)) * frame.height;
 
-        const canvas = this._workCanvas('_cropCanvas', EMBED_SIZE, EMBED_SIZE);
+        const canvas = this._workCanvas(canvasKey, EMBED_SIZE, EMBED_SIZE);
         const context = canvas.getContext('2d');
         context.clearRect(0, 0, EMBED_SIZE, EMBED_SIZE);
         context.drawImage(
@@ -774,8 +875,147 @@ class Scratch3FaceSenseBlocks {
     }
 
     forgetFaces () {
+        // The enrolled faces stay: they are part of the project, like its
+        // variables, and go only from the enrolment window.
         this._learned.clear();
         this._matches = [];
+    }
+
+    // ---------------------------------------------------------- the enrolling
+
+    /**
+     * Who a slot stands for: what the block taught there, with the enrolled
+     * face's looks added when it is the same person, or else the enrolled face.
+     * @param {number} slot - the class number.
+     * @returns {?object} - {name, samples}, or null for an empty slot.
+     */
+    _classOf (slot) {
+        const taught = this._learned.get(slot);
+        const enrolled = this._enrolled.get(slot);
+        if (taught && enrolled && taught.name === enrolled.name) {
+            return {name: taught.name, samples: enrolled.samples.concat(taught.samples)};
+        }
+        return taught || enrolled || null;
+    }
+
+    /** Read the project's enrolled faces, and forget what the blocks taught. */
+    _loadEnrolled () {
+        const stored = this.runtime.extensionStorage && this.runtime.extensionStorage.faceSense;
+        this._enrolled.clear();
+        this._learned.clear();
+        this._matches = [];
+        const faces = stored && Array.isArray(stored.faces) ? stored.faces : [];
+        faces.forEach(face => {
+            const slot = Math.round(Number(face && face.slot));
+            if (!(slot >= 1 && slot <= CLASS_SLOTS) || this._enrolled.has(slot)) return;
+            const samples = Array.isArray(face.samples) ? face.samples.filter(sample =>
+                Array.isArray(sample) && sample.length && sample.every(n => typeof n === 'number')) : [];
+            if (!samples.length) return;
+            this._enrolled.set(slot, {name: cleanName(face.name) || String(slot), samples});
+        });
+        this.runtime.emit('FACE_SENSE_ENROLMENT_CHANGED');
+    }
+
+    /** Keep the enrolled faces with the project, and tell the editor. */
+    _saveEnrolled () {
+        if (!this.runtime.extensionStorage) this.runtime.extensionStorage = {};
+        const faces = this._enrolledList().map(face => ({
+            slot: face.slot,
+            name: face.name,
+            // Four places are plenty for a likeness and keep the file small.
+            samples: this._enrolled.get(face.slot).samples
+                .map(sample => sample.map(n => Math.round(n * 1e4) / 1e4))
+        }));
+        if (faces.length) this.runtime.extensionStorage.faceSense = {version: 1, faces};
+        else delete this.runtime.extensionStorage.faceSense;
+        this.runtime.emitProjectChanged();
+        this.runtime.emit('FACE_SENSE_ENROLMENT_CHANGED');
+    }
+
+    /**
+     * The enrolled faces, by slot.
+     * @returns {Array} - {slot, name, samples} with samples a count.
+     */
+    _enrolledList () {
+        return Array.from(this._enrolled.keys())
+            .sort((a, b) => a - b)
+            .map(slot => {
+                const person = this._enrolled.get(slot);
+                return {slot, name: person.name, samples: person.samples.length};
+            });
+    }
+
+    /**
+     * One look for the enrolment window: where the faces are and, when there
+     * is exactly one, what it looks like to the embedder.
+     * @param {HTMLCanvasElement} canvas - a camera picture, mirrored as the stage shows it.
+     * @returns {Promise<object>} - {faces: [{left, top, right, bottom, width}], embedding}.
+     */
+    _enrolLook (canvas) {
+        return this._detector.scan(canvas).then(faces => {
+            const boxes = faces.map(face => ({
+                left: face.box.left,
+                top: face.box.top,
+                right: face.box.right,
+                bottom: face.box.bottom,
+                width: face.width
+            }));
+            if (faces.length !== 1) return {faces: boxes, embedding: null};
+            return this._detector.embed(this._crop(canvas, faces[0], '_enrolCropCanvas'))
+                .then(embedding => ({faces: boxes, embedding}));
+        });
+    }
+
+    /**
+     * The slot a name would be enrolled in: its own if that name is enrolled
+     * already, else the first slot nobody uses.
+     * @param {*} name - the name.
+     * @returns {?object} - {slot, replaces: boolean}, or null when all are taken.
+     */
+    _enrolSlot (name) {
+        const wanted = cleanName(name).toLowerCase();
+        if (wanted) {
+            for (const [slot, person] of this._enrolled) {
+                if (person.name.toLowerCase() === wanted) return {slot, replaces: true};
+            }
+        }
+        for (let slot = 1; slot <= CLASS_SLOTS; slot++) {
+            if (!this._enrolled.has(slot) && !this._learned.has(slot)) return {slot, replaces: false};
+        }
+        for (let slot = 1; slot <= CLASS_SLOTS; slot++) {
+            if (!this._enrolled.has(slot)) return {slot, replaces: false};
+        }
+        return null;
+    }
+
+    /**
+     * Enroll a face under a name, or give an enrolled name new looks.
+     * @param {*} name - the name.
+     * @param {Array<Array<number>>} samples - the looks taken by the window.
+     * @returns {?object} - {slot, name}, or null if it could not be enrolled.
+     */
+    _enroll (name, samples) {
+        const clean = cleanName(name);
+        const looks = (samples || []).filter(sample => Array.isArray(sample) && sample.length);
+        const place = this._enrolSlot(clean);
+        if (!clean || !looks.length || !place) return null;
+        this._enrolled.set(place.slot, {name: clean, samples: looks.map(sample => Array.from(sample))});
+        this._matches = [];
+        this._saveEnrolled();
+        return {slot: place.slot, name: clean};
+    }
+
+    /**
+     * Remove an enrolled face.
+     * @param {*} slot - its class number.
+     * @returns {boolean} - whether there was one to remove.
+     */
+    _unenroll (slot) {
+        const number = Math.round(Number(slot));
+        if (!this._enrolled.delete(number)) return false;
+        this._matches = [];
+        this._saveEnrolled();
+        return true;
     }
 
     // --------------------------------------------------------- the matching
@@ -794,7 +1034,7 @@ class Scratch3FaceSenseBlocks {
                 this._matches = [];
                 this._drawOutlines();
 
-                if (!this._learned.size) return null;
+                if (!this._learned.size && !this._enrolled.size) return null;
 
                 // One embedding per face, in order, then matched below.
                 return faces.reduce(
@@ -821,7 +1061,9 @@ class Scratch3FaceSenseBlocks {
         let best = null;
         let bestScore = MATCH_THRESHOLD;
 
-        this._learned.forEach((person, slot) => {
+        Array.from({length: CLASS_SLOTS}, (_, i) => i + 1).forEach(slot => {
+            const person = this._classOf(slot);
+            if (!person) return;
             person.samples.forEach(sample => {
                 const score = FaceDetector.similarity(embedding, sample);
                 if (score > bestScore) {
@@ -924,6 +1166,8 @@ class Scratch3FaceSenseBlocks {
      */
     dispose () {
         this.runtime.removeListener('PROJECT_STOP_ALL', this._onStopAll);
+        this.runtime.removeListener('PROJECT_LOADED', this._onProjectLoaded);
+        if (this.runtime.faceEnrolment === this._enrolment) delete this.runtime.faceEnrolment;
         this._detector.dispose();
         const renderer = this.runtime.renderer;
         if (renderer && this._outlineDrawable !== null) {
