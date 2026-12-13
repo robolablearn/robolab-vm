@@ -34,7 +34,12 @@ const builtinExtensions = {
     scanSense: () => require('../extensions/scratch3_scan_sense'),
     weatherSense: () => require('../extensions/scratch3_weather_sense'),
     iotCloud: () => require('../extensions/scratch3_iot_cloud'),
-    visionSense: () => require('../extensions/scratch3_vision_sense')
+    visionSense: () => require('../extensions/scratch3_vision_sense'),
+    // The Mieo's modules in Arena mode.
+    mieoDht: () => require('../extensions/scratch3_mieo_modules').MieoDht,
+    mieoLcd: () => require('../extensions/scratch3_mieo_modules').MieoLcd,
+    mieoOled: () => require('../extensions/scratch3_mieo_modules').MieoOled,
+    mieoMpu6050: () => require('../extensions/scratch3_mieo_modules').MieoMpu6050
 };
 
 const builtinDevices = {

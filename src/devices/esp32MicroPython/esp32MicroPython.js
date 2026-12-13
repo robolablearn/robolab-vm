@@ -225,6 +225,11 @@ class OpenBlockEsp32MicroPythonDevice {
         // same serial connection the peripheral already owns.
         this._repl = new MieoRepl(runtime, this._peripheral);
 
+        // The Arena-mode module extensions (DHT11, LCD, OLED and MPU6050, in
+        // extensions/scratch3_mieo_modules) reach the board through this, so
+        // their calls join the same queue as the board's own blocks.
+        runtime.mieoBoard = this;
+
         // Last known sensor readings. Hat blocks are polled every frame by the
         // runtime, so reading the board on each call would put ~30 serial round
         // trips a second on the wire and starve everything else.
@@ -1579,6 +1584,32 @@ class OpenBlockEsp32MicroPythonDevice {
             // rather than failing silently or tearing the project down.
             this.runtime.emit(this.runtime.constructor.PERIPHERAL_RECIVE_DATA,
                 Buffer.from(`\n${err.message}\n`));
+        });
+    }
+
+    /**
+     * Run one statement on the board, for the Arena-mode module extensions.
+     * @param {string} statement - the MicroPython to run.
+     * @returns {Promise} - resolves when the board has finished it; a failure
+     *     is shown on the console, as for the board's own blocks.
+     */
+    liveRun (statement) {
+        return this._live(statement);
+    }
+
+    /**
+     * Read a value from the board, for the Arena-mode module extensions'
+     * reporters. Unlike the hats' readings this waits for the board, so a
+     * reporter clicked once shows the real value rather than the last one.
+     * @param {string} expression - a MicroPython expression.
+     * @returns {Promise<?string>} - its repr, or null if it failed (the
+     *     failure is shown on the console).
+     */
+    liveRead (expression) {
+        return this._repl.evaluate(expression).catch(err => {
+            this.runtime.emit(this.runtime.constructor.PERIPHERAL_RECIVE_DATA,
+                Buffer.from(`\n${err.message}\n`));
+            return null;
         });
     }
 
